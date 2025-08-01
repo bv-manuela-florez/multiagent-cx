@@ -46,8 +46,9 @@ async function loadConversationMessages(sessionIdToLoad) {
     messages.forEach(msg => {
         const div = document.createElement('div');
         div.className = msg.role === 'user' ? 'user' : 'bot';
+
         // Mostrar texto
-        div.innerHTML = formatResponse(cleanResponse(msg.text));
+        div.innerHTML = cleanResponse(msg.text);
         // Mostrar imágenes si existen (solo para mensajes del bot)
         if (
             msg.role === 'bot' &&
@@ -55,6 +56,7 @@ async function loadConversationMessages(sessionIdToLoad) {
             Array.isArray(msg.images) &&
             msg.images.length > 0
         ) {
+            console.log('Imágenes encontradas:', msg.images);
             msg.images.forEach(url => {
                 const imgContainer = document.createElement('div');
                 imgContainer.className = "img-container-chat";
@@ -140,7 +142,8 @@ async function sendToChat(userInput) {
             throw new Error('Error del servidor: ' + errorText);
         }
         const data = await response.json();
-        botMessage.innerHTML = formatResponse(cleanResponse(data.respuesta));
+        // Muestra el HTML directamente
+        botMessage.innerHTML = cleanResponse(data.respuesta);
         // Mostrar imágenes si existen
         if (data.imagenes && Array.isArray(data.imagenes) && data.imagenes.length > 0) {
             data.imagenes.forEach((url, idx) => {
@@ -213,27 +216,11 @@ document.getElementById('logout-link').addEventListener('click', function(e) {
     window.location.href = `/logout${sessionId ? '?session_id=' + encodeURIComponent(sessionId) : ''}`;
 });
 // Utilidades de formato
-function formatResponse(response) {
-    // Encabezados tipo Markdown
-    let formatted = response
-        .replace(/^### (.*)$/gm, '<strong style="display:block;margin-top:14px;font-size:1.1em;">$1</strong>')
-        .replace(/^## (.*)$/gm, '<strong style="display:block;margin-top:18px;font-size:1.18em;">$1</strong>')
-        .replace(/^# (.*)$/gm, '<strong style="display:block;margin-top:22px;font-size:1.25em;">$1</strong>');
-    // Listas
-    formatted = formatted.replace(/^- (.*)$/gm, '<li>$1</li>');
-    formatted = formatted.replace(/^\d+\.\s(.*)$/gm, '<li>$1</li>');
-    formatted = formatted.replace(/(<li>.*<\/li>)+/gs, match => {
-        return match.match(/^\d+\./m) ? `<ol>${match}</ol>` : `<ul>${match}</ul>`;
-    });
-    // Negritas markdown
-    formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    // Saltos de línea
-    formatted = formatted.replace(/\n{2,}/g, '<br><br>');
-    formatted = formatted.replace(/\n/g, '<br>');
-    return formatted;
-}
+
 function cleanResponse(response) {
-    return response.replace(/【.*?】/g, '').trim();
+    return response.replace(/【.*?】/g, '')
+    .trim();
+
 }
 // Inicialización
 window.addEventListener('DOMContentLoaded', function () {

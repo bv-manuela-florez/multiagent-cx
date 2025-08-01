@@ -13,6 +13,8 @@ from azure.storage.blob import BlobServiceClient
 import os
 from utils.keyvault import get_kv_variable
 from utils.telemetry import tracer
+from tenacity import retry, stop_after_attempt, wait_fixed
+from utils.blob_utils import get_image_sas_url
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
@@ -80,6 +82,12 @@ async def chat(request: Request):
     return templates.TemplateResponse("chat.html", {"request": request, "username": request.session['user']})
 
 
+@retry(stop=stop_after_attempt(3), wait=wait_fixed(2))
+def send_to_agent(agent, user_query, thread_id_to_use):
+    # Esta función reintenta hasta 3 veces con 2 segundos de espera entre intentos
+    return agent.send(user_query, thread_id=thread_id_to_use)
+
+
 @router.post("/chat")
 async def chat_api(request: Request):
     if not request.session.get('user'):
@@ -99,9 +107,16 @@ async def chat_api(request: Request):
     previous = ConversationChat.query(session_id=session_id, user_id=username)
     print(f"Previous conversations found: {len(previous)}")
     previous = sorted(previous, key=lambda x: x.datetime, reverse=True)
-    previous_thread_id = None
+    previous_thread = None
+    previous_thread_id = None  # <-- Inicializa aquí
     if previous:
         previous_thread_id = getattr(previous[0].response, "thread_id", None)
+        if previous_thread_id:
+            from agents.selector_agent.agent_selector import agents_client
+            try:
+                previous_thread = agents_client.threads.get(previous_thread_id)
+            except Exception:
+                previous_thread = None
 
     conversation_status = "InProgress"
     updated_at = now_bogota
@@ -111,21 +126,37 @@ async def chat_api(request: Request):
     # Define thread_id_to_use antes de llamar a los agentes
     thread_id_to_use = previous_thread_id
 
-    selected_agent_result = run_selector_agent(user_query)
+    selected_agent_result = run_selector_agent(user_query, thread=previous_thread)
     agents = get_user_agents(request.session['user'])
     result = None
-    if selected_agent_result and "agent_interpreter" in (selected_agent_result.get("text") or "").lower():
-        result = agents["interpreter"].send(user_query, thread_id=thread_id_to_use)
-    elif selected_agent_result and "agent_ai_search" in (selected_agent_result.get("text") or "").lower():
-        result = agents["ai_search"].send(user_query, thread_id=thread_id_to_use)
+    selector_text = (selected_agent_result.get("text") or "").lower() if selected_agent_result else ""
+    print(f"Selector text: {selector_text}")
+    # Mapeo de nombre lógico a agent_id desde variables de entorno
+    AGENT_ID_MAP = {
+        "agent_pqrs_quant": os.environ.get("AGENT_ID_PQRS_QUANT"),
+        "agent_pqrs_qual": os.environ.get("AGENT_ID_PQRS_QUAL"),
+        "agent_survey_quant": os.environ.get("AGENT_ID_SURVEY_QUANT"),
+        "agent_survey_qual": os.environ.get("AGENT_ID_SURVEY_QUAL"),
+    }
+
+    # Lógica según el texto del selector
+    if selector_text in ["agent_pqrs_quant", "agent_survey_quant"]:
+        print(f"Using agent_id for {selector_text}: {AGENT_ID_MAP.get(selector_text)}")
+        agent_id = AGENT_ID_MAP.get(selector_text)
+        result = agents["interpreter"].send(user_query, thread_id=thread_id_to_use, agent_id=agent_id)
+    elif selector_text in ["agent_pqrs_qual", "agent_survey_qual"]:
+        print(f"Using agent_id for {selector_text}: {AGENT_ID_MAP.get(selector_text)}")
+        agent_id = AGENT_ID_MAP.get(selector_text)
+        result = agents["ai_search"].send(user_query, thread_id=thread_id_to_use, agent_id=agent_id)
     else:
+        print(f"Using default agent_id: {AGENT_ID_MAP.get('agent_selector')}")
         result = selected_agent_result
         if isinstance(result, str):
             result = {
                 "text": result,
                 "images": [],
                 "thread_id": selected_agent_result.get("thread_id"),
-                "agent_id": selected_agent_result.get("agent_id"),
+                "agent_id": None,
                 "agent": "agent_selector"
             }
         if "images" not in result:
@@ -158,7 +189,7 @@ async def chat_api(request: Request):
             agent_id=result.get("agent_id"),
             agent_tools=result.get("agent_tools"),
             content=result["text"],
-            images=result.get("images", [])
+            images=result.get("images", [])  # <-- Aquí solo nombres de blob
         )
     )
     chat_obj.save()
@@ -168,7 +199,9 @@ async def chat_api(request: Request):
     with tracer.span(name="chat_message_saved"):
         print("Span enviado a App Insights: chat_message_saved")
         pass
-    return {"respuesta": result["text"], "imagenes": result.get("images", [])}
+    # Convierte los nombres de blob a URLs SAS antes de enviar al frontend
+    imagenes = get_image_urls(result.get("images", []))
+    return {"respuesta": result["text"], "imagenes": imagenes}
 
 
 @router.get("/logout")
@@ -239,11 +272,22 @@ async def get_conversation_messages(request: Request, session_id: str):
             "datetime": m.datetime
         })
         if hasattr(m, "response") and m.response and getattr(m.response, "content", None):
-            # Aquí se revisa si hay imágenes en el atributo images de la respuesta
+            # Convierte los nombres de blob a URLs SAS antes de enviar al frontend
+            image_blobs = getattr(m.response, "images", []) or []
             result.append({
                 "role": "bot",
                 "text": m.response.content,
-                "images": getattr(m.response, "images", []) or [],
+                "images": get_image_urls(image_blobs),
                 "datetime": m.datetime
             })
     return result
+
+
+def get_image_urls(blob_names):
+    account_name = os.environ["AZURE_BLOB_ACCOUNT_NAME"]
+    container_name = "generated-images"
+    account_key = kv.get_secret('AZURE-BLOB-ACCOUNT-KEY').value
+    return [
+        get_image_sas_url(account_name, container_name, blob_name, account_key)
+        for blob_name in blob_names
+    ]

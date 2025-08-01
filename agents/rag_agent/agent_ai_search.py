@@ -23,12 +23,9 @@ class AISearchAgent:
                 ),
         )
 
-        # Usa el agente existente por ID desde variable de entorno
-        self.agent_id = os.environ["AGENT_ID_AI_SEARCH"]
-
         self.thread = None  # No uses variable de clase para el thread
 
-    def send(self, user_query, thread_id=None):
+    def send(self, user_query, thread_id=None, agent_id=None):
         # Usa el thread_id proporcionado o crea uno nuevo si no hay
         if thread_id:
             self.thread = self.agents_client.threads.get(thread_id)
@@ -46,7 +43,8 @@ class AISearchAgent:
         print(f"Created message, ID: {message.id}")
 
         # Procesa la consulta con el agente existente
-        run = self.agents_client.runs.create_and_process(thread_id=self.thread.id, agent_id=self.agent_id)
+        agent_id_to_use = agent_id
+        run = self.agents_client.runs.create_and_process(thread_id=self.thread.id, agent_id=agent_id_to_use)
         print(f"Run finished with status: {run.status}")
         print("Run attributes and methods:", dir(run))
         token_usage = None
@@ -69,7 +67,7 @@ class AISearchAgent:
             return {
                 "text": "Error: Run failed.",
                 "thread_id": self.thread.id,
-                "agent_id": self.agent_id,
+                "agent_id": agent_id_to_use,
                 "agent": "agent_ai_search",
                 "token_usage": token_usage,
                 "agent_tools": agent_tools
@@ -83,7 +81,7 @@ class AISearchAgent:
                 return {
                     "text": message.text_messages[-1].text.value,
                     "thread_id": self.thread.id,
-                    "agent_id": self.agent_id,
+                    "agent_id": agent_id_to_use,
                     "agent": "agent_ai_search",
                     "token_usage": token_usage,
                     "agent_tools": agent_tools
@@ -91,7 +89,7 @@ class AISearchAgent:
         return {
             "text": "No response from agent.",
             "thread_id": self.thread.id,
-            "agent_id": self.agent_id,
+            "agent_id": agent_id_to_use,
             "agent": "agent_ai_search",
             "token_usage": token_usage,
             "agent_tools": agent_tools

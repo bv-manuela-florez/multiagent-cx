@@ -32,10 +32,6 @@ class InterpreterAgent:
                     ),
             )
         self.agents_client = InterpreterAgent._agents_client
-
-        # Usa el agente existente por ID desde variable de entorno
-        self.agent_id = os.environ["AGENT_ID_INTERPRETER"]
-
         # Sube el archivo solo una vez (si es necesario)
         if not InterpreterAgent._file:
             asset_file_path = os.path.abspath(
@@ -66,7 +62,7 @@ class InterpreterAgent:
 
         self.thread = None  # No uses variable de clase para el thread
 
-    def send(self, user_query, thread_id=None):
+    def send(self, user_query, thread_id=None, agent_id=None):
         # Usa el thread_id proporcionado o crea uno nuevo si no hay
         if thread_id:
             self.thread = self.agents_client.threads.get(thread_id)
@@ -83,7 +79,8 @@ class InterpreterAgent:
         print(f"Created message, message ID: {message.id}")
 
         # Procesa la consulta con el agente existente
-        run = self.agents_client.runs.create_and_process(thread_id=self.thread.id, agent_id=self.agent_id)
+        agent_id_to_use = agent_id
+        run = self.agents_client.runs.create_and_process(thread_id=self.thread.id, agent_id=agent_id_to_use)
         print(f"Run finished with status: {run.status}")
         # Extraer token usage directamente de run.usage
         token_usage = None
@@ -108,7 +105,7 @@ class InterpreterAgent:
                 "text": "Error: Run failed.",
                 "images": [],
                 "thread_id": self.thread.id,
-                "agent_id": self.agent_id,
+                "agent_id": agent_id_to_use,
                 "agent": "agent_interpreter",
                 "token_usage": token_usage,
                 "agent_tools": agent_tools
@@ -143,17 +140,8 @@ class InterpreterAgent:
                             content_settings=ContentSettings(content_type="image/png")
                         )
                     os.remove(src)
-                    # --- NUEVO: Genera URL SAS válida por 24h ---
-                    sas_token = generate_blob_sas(
-                        account_name=blob_client.account_name,
-                        container_name=self.container_name,
-                        blob_name=file_name,
-                        account_key=self.account_key,  # <-- Usar atributo de instancia
-                        permission=BlobSasPermissions(read=True),
-                        expiry=datetime.utcnow() + timedelta(hours=24)
-                    )
-                    blob_url = f"{blob_client.url}?{sas_token}"
-                    images.append(blob_url)
+                    # Guarda solo el nombre del blob, no la URL SAS
+                    images.append(file_name)
                 except Exception as e:
                     print(f"Error uploading file {file_name} to Azure Blob Storage: {e}")
 
@@ -170,7 +158,7 @@ class InterpreterAgent:
             "text": response_text,
             "images": images,
             "thread_id": self.thread.id,
-            "agent_id": self.agent_id,
+            "agent_id": agent_id_to_use,
             "agent": "agent_interpreter",
             "token_usage": token_usage,
             "agent_tools": agent_tools

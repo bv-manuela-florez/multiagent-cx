@@ -24,35 +24,41 @@ AGENT_ID_SELECTOR = os.environ["AGENT_ID_SELECTOR"]
 _thread = None
 
 
-def run_selector_agent(user_query):
+def run_selector_agent(user_query, thread=None):
     global _thread
-    if not _thread:
-        _thread = agents_client.threads.create()
-        print(f"Created thread, ID: {_thread.id}")
+    # Usa el thread proporcionado o el global
+    if thread is not None:
+        current_thread = thread
+        print(f"Using provided thread ID: {current_thread.id}")
+    else:
+        if not _thread:
+            _thread = agents_client.threads.create()
+            print(f"Created thread, ID: {_thread.id}")
+        current_thread = _thread
 
     # Envía el mensaje del usuario al thread del agente
     message = agents_client.messages.create(
-        thread_id=_thread.id,
+        thread_id=current_thread.id,
         role="user",
         content=user_query,
     )
     print(f"Created message, ID: {message.id}")
 
     # Procesa la consulta con el agente existente
-    run = agents_client.runs.create_and_process(thread_id=_thread.id, agent_id=AGENT_ID_SELECTOR)
+    run = agents_client.runs.create_and_process(thread_id=current_thread.id, agent_id=AGENT_ID_SELECTOR)
     print(f"Run finished with status: {run.status}")
 
     if run.status == "failed":
         print(f"Run failed: {run.last_error}")
         return {
             "text": "Error: Run failed.",
-            "thread_id": _thread.id,
+            "thread_id": current_thread.id,
             "agent_id": AGENT_ID_SELECTOR,
             "agent": "agent_selector"
         }
 
     # Recupera y retorna la última respuesta del agente
-    messages = agents_client.messages.list(thread_id=_thread.id, order=ListSortOrder.ASCENDING)
+    messages = agents_client.messages.list(thread_id=current_thread.id, order=ListSortOrder.ASCENDING)
     agent_response = None
     for msg in reversed(list(messages)):
         if msg.role == MessageRole.AGENT and getattr(msg, "text_messages", None):
@@ -61,7 +67,7 @@ def run_selector_agent(user_query):
     print(f"Agent response: {agent_response}")
     return {
         "text": agent_response,
-        "thread_id": _thread.id,
+        "thread_id": current_thread.id,
         "agent_id": AGENT_ID_SELECTOR,
         "agent": "agent_selector"
     }
