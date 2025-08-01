@@ -1,4 +1,4 @@
-# 🤖 BV Multi-Agent Tugo
+# 🤖 BV Multi-Agent CX
 
 Este proyecto es una plataforma de orquestación de agentes inteligentes, con interfaz web (FastAPI) y almacenamiento de interacciones en Azure CosmosDB.
 
@@ -7,7 +7,7 @@ Este proyecto es una plataforma de orquestación de agentes inteligentes, con in
 ## 📁 Estructura del Proyecto
 
 ```
-bv_ind_multiagent_tugo/
+bv_ind_multiagent_cx/
 │
 ├── agents/                         # Agentes inteligentes (Selector, AI Search, Interpreter)
 │   ├── rag_agent/
